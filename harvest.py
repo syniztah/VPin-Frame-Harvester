@@ -61,8 +61,18 @@ def cmd_run(a):
     if a.missing_ball:                       # boot one ball short: "BALL MISSING" screens
         game.balls = (game.balls if game.balls is not None else len(game.trough)) - 1
     strat = STRATEGIES[a.strategy](game, a.seed)
+    if hasattr(strat, "max_players") and game.nvram_map:
+        try:                                 # as many players as the map has scores (Twister: 6)
+            import json as _j, os as _o
+            mp = _o.path.join(_o.path.dirname(game.path), game.nvram_map)
+            n = len(_j.load(open(mp)).get("game_state", {}).get("scores", []))
+            strat.max_players = max(4, min(6, n))
+        except Exception:
+            pass
     if a.players and hasattr(strat, "fixed_players"):
-        strat.fixed_players = max(1, min(4, a.players))
+        strat.fixed_players = max(1, min(strat.max_players, a.players))
+    if getattr(a, "start_holds", False) and hasattr(strat, "start_holds"):
+        strat.start_holds = True
     store = FrameStore(a.out, game.masks, game.levels or 4, png=not a.no_png, rules=game.rules,
                        digits=game.digit_shapes)
     pm = PinMame()
@@ -538,7 +548,10 @@ def main(argv=None):
     r.add_argument("--seed", type=int, default=1)
     r.add_argument("--no-png", action="store_true")
     r.add_argument("--players", type=int, default=0,
-                   help="always start games with this many players (default: a mix of 1-4)")
+                   help="always start games with this many players, up to 6 (default: a mix)")
+    r.add_argument("--start-holds", action="store_true",
+                   help="sometimes hold a flipper button while pressing Start (game variants, "
+                        "such as Twister's novice and league/wizard modes)")
     r.add_argument("--free-play", action="store_true",
                    help="turn free play on for this run (settings restored afterwards)")
     r.add_argument("--attract-first", action="store_true",

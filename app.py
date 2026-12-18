@@ -38,8 +38,8 @@ SPLASH_MS = 1500       # how long the splash screen shows
 
 MODES = [("Game play", "fuzz"), ("Attract mode", "attract"), ("Service menu", "service")]
 UNKNOWN_SYS = "not known"
-MIX = "Mix (1-4)"
-PLAYERS = ["1", "2", "3", "4", MIX]
+MIX = "Mix"
+PLAYERS = ["1", "2", "3", "4", "5", "6", MIX]
 
 # ---- look ------------------------------------------------------------------
 WIN = "#23974f"        # window
@@ -262,6 +262,7 @@ class App(tk.Tk):
         self.v_players = tk.StringVar(value="1")
         self.v_low = tk.BooleanVar(value=True)
         self.v_free = tk.BooleanVar(value=False)
+        self.v_holds = tk.BooleanVar(value=False)
         self.v_missing = tk.BooleanVar(value=False)
         self.v_attract_first = tk.BooleanVar(value=False)
         self.v_findmap = tk.BooleanVar(value=False)
@@ -689,6 +690,7 @@ class App(tk.Tk):
         for text, hint, var in [("Watch attract mode first", "2 minutes before each game", self.v_attract_first),
                                 ("Lower the high scores", "reaches ENTER INITIALS", self.v_low),
                                 ("Free play", "settings put back afterwards", self.v_free),
+                                ("Start variants", "hold a flipper with Start (novice/expert)", self.v_holds),
                                 ("One ball missing", "BALL MISSING screens", self.v_missing)]:
             r = tk.Frame(c, bg=PANEL)
             r.pack(fill="x", padx=12)
@@ -1085,12 +1087,14 @@ class App(tk.Tk):
             args = ["run", "--rom", rom, "--game", game, "--out", out, "--strategy", mode,
                     "--minutes", str(self.v_min.get()), "--seed", str(seed + i)]
             if mode == "fuzz":
-                if self.v_players.get() != MIX:
+                if self.v_players.get() in PLAYERS[:-1]:       # a number (an old "Mix (1-4)" = mix)
                     args += ["--players", self.v_players.get()]
                 if self.v_low.get():
                     args.append("--low-scores")
                 if self.v_attract_first.get():
                     args.append("--attract-first")
+                if self.v_holds.get():
+                    args.append("--start-holds")
             if self.v_free.get():
                 args.append("--free-play")
             if self.v_missing.get():

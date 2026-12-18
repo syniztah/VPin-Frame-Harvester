@@ -57,6 +57,11 @@ yourself: then **Service menu** works without a table. Service menu runs first t
 tour of the menus the way a person would (each main-menu item, its pages, some tests),
 then explore at random. Game play still needs the table, for its ball trough.
 
+**Players** goes up to 6 on games whose memory map has 6 scores (Twister). If a
+player doesn't join, the harvester sees it in the game's memory and presses Start
+again. **Start variants** (Extras) sometimes holds a flipper button while pressing
+Start, for games with novice/expert modes chosen that way.
+
 **Step 2 – Clean & export**
 Removes duplicate score screens (optionally teaching it the score digits) and
 writes one `frames.txt` ready for ColorizingDMD.

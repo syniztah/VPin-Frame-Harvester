@@ -294,7 +294,10 @@ class FuzzStrategy(Strategy):
         self.clean = False
         self.eject_full = False
         self.outhole_n = 0                    # balls waiting in the outhole
-        self.fixed_players = 0                # 0 = mix of 1-4; set by --players
+        self.fixed_players = 0                # 0 = a mix; set by --players
+        self.max_players = 4                  # the run loop raises it when the memory map has more scores
+        self.start_holds = False              # --start-holds: sometimes hold a flipper while pressing Start
+        self.want_players, self.start_retry_until, self.next_start_retry = 1, 0, 0
         self.zero_credits_chance = 0.0       # set by the run loop when game memory is writable
         self.request_zero_credits = False
         self.drop_down: set[int] = set()
@@ -458,6 +461,14 @@ class FuzzStrategy(Strategy):
 
     def plan(self, now_ms: int):
         self._t = now_ms
+        if self.want_players > 1 and self.next_start_retry <= now_ms < self.start_retry_until:
+            pc = self.game_state.get("player_count")
+            if isinstance(pc, int) and 1 <= pc < self.want_players and self.g.start is not None:
+                self.pulse(now_ms, self.g.start, self.g.cabinet_pulse_ms or 150)
+                self.log.append(f"only {pc} of {self.want_players} players joined - pressing Start again")
+                self.next_start_retry = now_ms + 2000
+            else:
+                self.next_start_retry = now_ms + 500
         if self._blind_q:
             due = [x for x in self._blind_q if x[0] <= now_ms]
             self._blind_q = [x for x in self._blind_q if x[0] > now_ms]
@@ -508,9 +519,11 @@ class FuzzStrategy(Strategy):
                 self.next_action_ms = t + 20000
                 return
             self.stuck_games = 0
-            players = 1 if self.rng.random() < g.single_player_chance else self.rng.choice([2, 2, 2, 3, 4])
+            more = [2, 2, 2, 3, 4] + list(range(5, self.max_players + 1))
+            players = 1 if self.rng.random() < g.single_player_chance else \
+                self.rng.choice([n for n in more if n <= self.max_players])
             if self.fixed_players:
-                players = self.fixed_players
+                players = min(self.fixed_players, self.max_players)
             self.players = players
             coins = (players * g.coins_per_credit + self.rng.randint(0, 3)) if g.coin is not None else 0
             # A start that didn't take probably needed more coins (2+ coins per credit, or a game that
@@ -532,9 +545,21 @@ class FuzzStrategy(Strategy):
                 self.pulse(t + i * gap, g.coin, g.cabinet_pulse_ms or 120)
                 self.events.append((t + i * gap + gap - 50, "coin", {"n": i + 1, "of": coins}))
             t2 = t + coins * gap + 800
+            if self.start_holds and g.flippers and self.rng.random() < 0.67:
+                # hold a flipper button while pressing Start: game variants on some tables
+                # (Twister: left = novice, right = league/wizard)
+                side = self.rng.choice(g.flippers[:2])
+                self.at(t2 - 1000, side, True)
+                self.at(t2 + 1200, side, False)
+                self.log.append(f"holding flipper switch {side} while pressing Start")
             for i in range(players):
                 # well apart: some boards (Data East) ignore Start for a moment after a game begins
                 self.pulse(t2 + i * 3000, g.start, g.cabinet_pulse_ms or 150)
+            # if game memory shows a player didn't join, Start is pressed again (Twister ignores
+            # presses during its intro)
+            self.want_players = players
+            self.next_start_retry = t2 + players * 3000 + 500
+            self.start_retry_until = t2 + players * 3000 + 25000
             self.games += 1
             self.game_started_ms = t2
             self._last_pos, self._pos_since = None, None    # a new game: its ball 1 starts now
