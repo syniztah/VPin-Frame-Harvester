@@ -298,6 +298,8 @@ class FuzzStrategy(Strategy):
         self.max_players = 4                  # the run loop raises it when the memory map has more scores
         self.start_holds = False              # --start-holds: sometimes hold a flipper while pressing Start
         self.want_players, self.start_retry_until, self.next_start_retry = 1, 0, 0
+        self._mem_over_seen = False           # game memory has shown "game over" at least once
+        self._mem_distrusted = False          # its "game running" turned out to be wrong
         self.zero_credits_chance = 0.0       # set by the run loop when game memory is writable
         self.request_zero_credits = False
         self.drop_down: set[int] = set()
@@ -461,6 +463,8 @@ class FuzzStrategy(Strategy):
 
     def plan(self, now_ms: int):
         self._t = now_ms
+        if self.game_state.get("game_over") is True:
+            self._mem_over_seen = True
         if self.want_players > 1 and self.next_start_retry <= now_ms < self.start_retry_until:
             pc = self.game_state.get("player_count")
             if isinstance(pc, int) and 1 <= pc < self.want_players and self.g.start is not None:
@@ -503,16 +507,26 @@ class FuzzStrategy(Strategy):
                 self.log.append("timed play: the game is still on - serving another ball")
                 self._serve(t + 1000)
                 return
-            if self.game_state.get("game_over") is False and not self.blind:
-                self.game_on = True          # the game's memory says a game is running: same as the relay
-            if self.game_on:
+            # The game's memory says a game is running: same as the relay. Only believed once the
+            # memory has also shown "game over" in this run - some maps' flag never changes (Red &
+            # Ted's showed a game running from boot while the DMD was plainly in attract mode).
+            memory_says_on = (self.game_state.get("game_over") is False and not self.blind
+                              and self._mem_over_seen and not self._mem_distrusted)
+            if self.game_on or memory_says_on:
                 # The game is still running but no ball came out. Coins and Start now would only
                 # add players, so wait - and end the game if it stays stuck.
                 self.stuck_games += 1
-                if self.stuck_games >= 2 and g.slam_tilt is not None:
+                if self.stuck_games >= 3 and memory_says_on and not self.game_on:
+                    # slam-tilted and the memory still says "playing": it's wrong, stop believing it
+                    self._mem_distrusted = True
+                    self.stuck_games = 0
+                    self.log.append("the game's memory still says a game is running after a slam tilt - "
+                                    "ignoring it from now on")
+                    self.next_action_ms = t + 1000
+                    return
+                if self.stuck_games % 2 == 0 and g.slam_tilt is not None:   # every second check
                     self.pulse(t, g.slam_tilt, 150)
                     self.log.append("the game is stuck without a ball - slam tilt to end it")
-                    self.stuck_games = 0
                 else:
                     self.log.append("the game is still running (game-on relay) but no ball came out - "
                                     "not pressing Start (that would add players)")
